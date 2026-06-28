@@ -1,3 +1,4 @@
----
-featured_image: /images/output.gif
----
++++
+title = " "
+featured_image = "/images/output.gif"
++++
