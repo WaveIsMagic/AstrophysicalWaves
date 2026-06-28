@@ -1,92 +1,160 @@
+# To create a looping GIF, we precompute one period of the wave equation with Mur's absorbing boundary conditions, and then animate it smoothly over that period.
+# Adapted from the wave equation example in https://scipython.com/blog/the-two-dimensional-wave-equation/
+# Create the GIF via Docker with the manim:
+# docker run --rm -it --user="$(id -u):$(id -g)" -v "./static/images:/manim" manimcommunity/manim manim -ql --format=gif animation.py MurAbsorbingBoundary3D
 from manim import *
+import numpy as np
 
-class SineCurveUnitCircle(Scene):
-    # contributed by heejin_park, https://infograph.tistory.com/230
+
+class WaveEqn2D:
+    def __init__(self, nx=80, ny=80, c=0.2, h=1.0, dt=1.0, use_mur_abc=True):
+        self.nx = nx
+        self.ny = ny
+        self.c = c
+        self.h = h
+        self.dt = dt
+        self.use_mur_abc = use_mur_abc
+
+        self.alpha = self.c * self.dt / self.h
+        self.alpha2 = self.alpha ** 2
+
+        # u[0] = next, u[1] = current, u[2] = previous
+        self.u = np.zeros((3, ny, nx), dtype=np.float64)
+
+    def update(self):
+        u, nx, ny = self.u, self.nx, self.ny
+
+        u[2] = u[1].copy()
+        u[1] = u[0].copy()
+
+        # interior update (5-point stencil)
+        u[0, 1:ny-1, 1:nx-1] = self.alpha2 * (
+            u[1, 0:ny-2, 1:nx-1]
+            + u[1, 2:ny, 1:nx-1]
+            + u[1, 1:ny-1, 0:nx-2]
+            + u[1, 1:ny-1, 2:nx]
+            - 4 * u[1, 1:ny-1, 1:nx-1]
+        ) + 2 * u[1, 1:ny-1, 1:nx-1] - u[2, 1:ny-1, 1:nx-1]
+
+        if self.use_mur_abc:
+            kappa = (1 - self.alpha) / (1 + self.alpha)
+
+            # top & bottom
+            u[0, 0, 1:nx-1] = (
+                u[1, 1, 1:nx-1]
+                - kappa * (u[0, 1, 1:nx-1] - u[1, 0, 1:nx-1])
+            )
+            u[0, ny-1, 1:nx-1] = (
+                u[1, ny-2, 1:nx-1]
+                + kappa * (u[1, ny-1, 1:nx-1] - u[0, ny-2, 1:nx-1])
+            )
+
+            # left & right
+            u[0, 1:ny-1, 0] = (
+                u[1, 1:ny-1, 1]
+                - kappa * (u[0, 1:ny-1, 1] - u[1, 1:ny-1, 0])
+            )
+            u[0, 1:ny-1, nx-1] = (
+                u[1, 1:ny-1, nx-2]
+                + kappa * (u[1, 1:ny-1, nx-1] - u[0, 1:ny-1, nx-2])
+            )
+
+            # corners
+            u[0, 0, 0] = 0.5 * (u[0, 0, 1] + u[0, 1, 0])
+            u[0, 0, nx-1] = 0.5 * (u[0, 0, nx-2] + u[0, 1, nx-1])
+            u[0, ny-1, 0] = 0.5 * (u[0, ny-2, 0] + u[0, ny-1, 1])
+            u[0, ny-1, nx-1] = 0.5 * (u[0, ny-2, nx-1] + u[0, ny-1, nx-2])
+        else:
+            u[0, 0, :] = 0
+            u[0, ny-1, :] = 0
+            u[0, :, 0] = 0
+            u[0, :, nx-1] = 0
+
+
+class MurAbsorbingBoundary3D(ThreeDScene):
     def construct(self):
-        self.show_axis()
-        self.show_circle()
-        self.move_dot_and_draw_curve()
-        self.wait()
+        nx = ny = 80
+        A = 80
 
-    def show_axis(self):
-        x_start = np.array([-6,0,0])
-        x_end = np.array([6,0,0])
+        # Discrete drive period in simulation steps
+        T_steps = 50
+        freq = 2 * np.pi / T_steps   # sin(2π n / T_steps)
 
-        y_start = np.array([-4,-2,0])
-        y_end = np.array([-4,2,0])
+        # Physical wavelength λ = c * T (with h = 1)
+        c = 0.2
+        wavelength = c * T_steps
+        half_extent = 2 * wavelength        # show ±2 λ
+        span = 2 * half_extent              # total width = 4 λ
 
-        x_axis = Line(x_start, x_end)
-        y_axis = Line(y_start, y_end)
+        z_scale = 0.02  # slightly reduced for visual stability
 
-        self.add(x_axis, y_axis)
-        self.add_x_labels()
+        sim = WaveEqn2D(nx=nx, ny=ny, c=c, h=1, dt=1, use_mur_abc=True)
 
-        self.origin_point = np.array([-4,0,0])
-        self.curve_start = np.array([-3,0,0])
+        # --- Precompute steady-state over one period ---
+        transient_periods = 5
+        total_steps = transient_periods * T_steps + T_steps
 
-    def add_x_labels(self):
-        x_labels = [
-            MathTex(r"\pi"), MathTex(r"2 \pi"),
-            MathTex(r"3 \pi"), MathTex(r"4 \pi"),
-        ]
+        states = []
+        for n in range(total_steps):
+            phase = n % T_steps
+            sim.u[0, ny // 2, nx // 2] = A * np.sin(freq * phase)
+            sim.update()
 
-        for i in range(len(x_labels)):
-            x_labels[i].next_to(np.array([-1 + 2*i, 0, 0]), DOWN)
-            self.add(x_labels[i])
+            if n >= transient_periods * T_steps:
+                states.append(sim.u[0].copy())
 
-    def show_circle(self):
-        circle = Circle(radius=1)
-        circle.move_to(self.origin_point)
-        self.add(circle)
-        self.circle = circle
+        # states[k] : k = 0 .. T_steps-1 (one period)
 
-    def move_dot_and_draw_curve(self):
-        orbit = self.circle
-        origin_point = self.origin_point
+        phase_tracker = ValueTracker(0.0)  # runs 0 .. T_steps
 
-        dot = Dot(radius=0.08, color=YELLOW)
-        dot.move_to(orbit.point_from_proportion(0))
-        self.t_offset = 0
-        rate = 0.25
+        # Static camera to avoid rotation artifacts
+        self.set_camera_orientation(phi=60 * DEGREES, theta=-45 * DEGREES, zoom=1.0)
+        self.camera.frame_center = ORIGIN
 
-        def go_around_circle(mob, dt):
-            self.t_offset += (dt * rate)
-            # print(self.t_offset)
-            mob.move_to(orbit.point_from_proportion(self.t_offset % 1))
+        def surface_point(i, j):
+            i_idx = int(i)
+            j_idx = int(j)
 
-        def get_line_to_circle():
-            return Line(origin_point, dot.get_center(), color=BLUE)
+            # map indices to physical coordinates over [-half_extent, half_extent]
+            x = (i_idx / (nx - 1)) * span - half_extent
+            y = (j_idx / (ny - 1)) * span - half_extent
 
-        def get_line_to_curve():
-            x = self.curve_start[0] + self.t_offset * 4
-            y = dot.get_center()[1]
-            return Line(dot.get_center(), np.array([x,y,0]), color=YELLOW_A, stroke_width=2 )
+            # time interpolation between precomputed states
+            phase = phase_tracker.get_value()          # continuous 0..T_steps
+            base = np.floor(phase)
+            k0 = int(base) % T_steps
+            k1 = (k0 + 1) % T_steps
+            alpha = phase - base
 
+            z0 = states[k0][j_idx, i_idx]
+            z1 = states[k1][j_idx, i_idx]
+            z = z_scale * ((1 - alpha) * z0 + alpha * z1)
 
-        self.curve = VGroup()
-        self.curve.add(Line(self.curve_start,self.curve_start))
-        def get_curve():
-            last_line = self.curve[-1]
-            x = self.curve_start[0] + self.t_offset * 4
-            y = dot.get_center()[1]
-            new_line = Line(last_line.get_end(),np.array([x,y,0]), color=YELLOW_D)
-            self.curve.add(new_line)
+            return np.array([x, y, z])
 
-            return self.curve
+        surface = always_redraw(
+            lambda: Surface(
+                surface_point,
+                u_range=[0, nx - 1],
+                v_range=[0, ny - 1],
+                resolution=(nx, ny),
+                color=WHITE,
+            ).set_style(
+                fill_opacity=0.0,   # no fill
+                stroke_opacity=1.0, # full wireframe
+                stroke_width=0.6,
+            )
+        )
 
-        dot.add_updater(go_around_circle)
+        self.add(surface)
 
-        origin_to_circle_line = always_redraw(get_line_to_circle)
-        dot_to_curve_line = always_redraw(get_line_to_curve)
-        sine_curve_line = always_redraw(get_curve)
+        # One smooth period for a looping GIF
+        duration = 4.0  # seconds
+        self.play(
+            phase_tracker.animate.set_value(T_steps),
+            run_time=duration,
+            rate_func=linear,
+        )
 
-        self.add(dot)
-        self.add(orbit, origin_to_circle_line, dot_to_curve_line, sine_curve_line)
-        self.wait(8.5)
-
-        dot.remove_updater(go_around_circle)
-
-# To run this code, save it in a file named animation.py and execute:
-# docker run --rm -it --user="$(id -u):$(id -g)" -v "/home/eternalphase/Desktop/GIT/WaveIsMagic.github.io/static/images:/manim" manimcommunity/manim manim -qh --format=gif animation.py SineCurveUnitCircle
-# To render the animation to a GIF, use the following ffmpeg command:
-# ffmpeg -to 8 -i media/videos/animation/1080p60/SineCurveUnitCircle.mp4 -filter_complex "fps=30,scale=1080:-1[s]; [s]split[a][b]; [a]palettegen[palette]; [b][palette]paletteuse" -loop 0 output.gif
+        # brief wait to flush last frame (Manim quirk)
+        self.wait(1e-6)
