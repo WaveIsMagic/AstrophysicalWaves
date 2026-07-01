@@ -8,3 +8,4 @@ theme = 'ananke'
 [params]
   featured_image_class = "cover bg-center"
   cover_dimming_class = "bg-black-50"
+  post_content_classes = "helvetica"
