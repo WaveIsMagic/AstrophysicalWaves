@@ -2,7 +2,7 @@
 # Adapted from the wave equation example in https://scipython.com/blog/the-two-dimensional-wave-equation/
 # Create the GIF via Docker with the manim:
 # docker run --rm -it --user="$(id -u):$(id -g)" -v "./static/images:/manim" manimcommunity/manim manim -ql --format=gif animation.py MurAbsorbingBoundary3D
-from manim import *
+import manim as mnm
 import numpy as np
 
 
@@ -71,7 +71,7 @@ class WaveEqn2D:
             u[0, :, nx-1] = 0
 
 
-class MurAbsorbingBoundary3D(ThreeDScene):
+class MurAbsorbingBoundary3D(mnm.ThreeDScene):
     def construct(self):
         nx = ny = 80
         A = 80
@@ -104,12 +104,11 @@ class MurAbsorbingBoundary3D(ThreeDScene):
                 states.append(sim.u[0].copy())
 
         # states[k] : k = 0 .. T_steps-1 (one period)
-
-        phase_tracker = ValueTracker(0.0)  # runs 0 .. T_steps
+        phase_tracker = mnm.ValueTracker(0.0)  # runs 0 .. T_steps
 
         # Static camera to avoid rotation artifacts
-        self.set_camera_orientation(phi=60 * DEGREES, theta=-45 * DEGREES, zoom=1.0)
-        self.camera.frame_center = ORIGIN
+        self.set_camera_orientation(phi=60 * mnm.DEGREES, theta=-45 * mnm.DEGREES, zoom=1.0)
+        self.camera.frame_center = mnm.ORIGIN
 
         def surface_point(i, j):
             i_idx = int(i)
@@ -132,13 +131,13 @@ class MurAbsorbingBoundary3D(ThreeDScene):
 
             return np.array([x, y, z])
 
-        surface = always_redraw(
-            lambda: Surface(
+        surface = mnm.always_redraw(
+            lambda: mnm.Surface(
                 surface_point,
                 u_range=[0, nx - 1],
                 v_range=[0, ny - 1],
                 resolution=(nx, ny),
-                color=WHITE,
+                color=mnm.WHITE,
             ).set_style(
                 fill_opacity=0.0,   # no fill
                 stroke_opacity=1.0, # full wireframe
@@ -153,7 +152,7 @@ class MurAbsorbingBoundary3D(ThreeDScene):
         self.play(
             phase_tracker.animate.set_value(T_steps),
             run_time=duration,
-            rate_func=linear,
+            rate_func=mnm.linear,
         )
 
         # brief wait to flush last frame (Manim quirk)
